@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.local
+*.tsbuildinfo
+.DS_Store
+apps/server/src/generated/
+apps/dashboard/test-results/
+apps/dashboard/playwright-report/
+AGENTS.md
+CLAUDE.md
