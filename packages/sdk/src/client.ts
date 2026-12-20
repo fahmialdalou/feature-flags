@@ -1,4 +1,12 @@
-import { evaluate, type Context, type Evaluation, type JsonValue, type Snapshot } from '@switchyard/evaluator';
+import {
+  evaluate,
+  flagFor,
+  isSnapshot,
+  type Context,
+  type Evaluation,
+  type JsonValue,
+  type Snapshot,
+} from '@switchyard/evaluator';
 
 export type ClientStatus = 'initializing' | 'ready' | 'stale' | 'failed';
 
@@ -20,19 +28,6 @@ export type ClientOptions = {
 };
 
 const MAX_BACKOFF_MS = 5 * 60_000;
-
-function isSnapshot(value: unknown): value is Snapshot {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate['environment'] === 'string' &&
-    typeof candidate['version'] === 'number' &&
-    typeof candidate['flags'] === 'object' &&
-    candidate['flags'] !== null &&
-    typeof candidate['segments'] === 'object' &&
-    candidate['segments'] !== null
-  );
-}
 
 function changedFlags(previous: Snapshot | null, next: Snapshot): string[] {
   const keys = new Set([...Object.keys(previous?.flags ?? {}), ...Object.keys(next.flags)]);
@@ -57,6 +52,9 @@ export class SwitchyardClient {
   private etag: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
+  /** A delay the server asked for with Retry-After, used for the next poll only. */
+  private retryAfterMs: number | null = null;
+  private inFlight: Promise<void> | null = null;
   private closed = false;
   private currentStatus: ClientStatus;
   private readonly listeners = new Set<(event: ChangeEvent) => void>();
@@ -96,7 +94,12 @@ export class SwitchyardClient {
 
   /** The value plus why it was chosen. A value whose JSON type differs from the fallback's is replaced by the fallback. */
   detail<T extends JsonValue>(flagKey: string, context: Context, fallback: T): Evaluation & { value: T } {
-    const result = evaluate(this.snapshot?.flags[flagKey], context, this.snapshot?.segments ?? {}, fallback);
+    const result = evaluate(
+      this.snapshot ? flagFor(this.snapshot, flagKey) : undefined,
+      context,
+      this.snapshot?.segments ?? {},
+      fallback,
+    );
     if (result.reason.kind !== 'ERROR' && !sameJsonType(result.value, fallback)) {
       return {
         value: fallback,
@@ -127,8 +130,18 @@ export class SwitchyardClient {
     this.listeners.clear();
   }
 
-  /** Fetches now. Safe to call at any time; errors are reported through `onError`, not thrown. */
-  async refresh(): Promise<void> {
+  /**
+   * Fetches now. Safe to call at any time: calls made while a fetch is running share it, and a response older
+   * than the snapshot in use is ignored. Errors are reported through `onError`, not thrown.
+   */
+  refresh(): Promise<void> {
+    this.inFlight ??= this.fetchSnapshot().finally(() => {
+      this.inFlight = null;
+    });
+    return this.inFlight;
+  }
+
+  private async fetchSnapshot(): Promise<void> {
     try {
       const response = await this.fetchImpl(new URL('/sdk/v1/config', this.options.baseUrl), {
         headers: {
@@ -142,9 +155,17 @@ export class SwitchyardClient {
         this.succeeded();
         return;
       }
+      if (response.status === 429) {
+        const seconds = Number(response.headers.get('retry-after'));
+        this.retryAfterMs = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
+      }
       if (!response.ok) throw new Error(`Switchyard config request failed with ${String(response.status)}`);
       const body: unknown = await response.json();
       if (!isSnapshot(body)) throw new Error('Switchyard returned a malformed snapshot');
+      if (this.snapshot && body.version < this.snapshot.version) {
+        this.succeeded();
+        return;
+      }
 
       const previous = this.snapshot;
       this.snapshot = body;
@@ -180,8 +201,11 @@ export class SwitchyardClient {
   private schedule() {
     if (this.closed || !this.options.poll) return;
     const base = this.options.pollIntervalMs;
-    const delay =
-      this.failures === 0
+    const requested = this.retryAfterMs;
+    this.retryAfterMs = null;
+    const delay = requested
+      ? Math.max(requested, base)
+      : this.failures === 0
         ? base
         : Math.min(MAX_BACKOFF_MS, base * 2 ** Math.min(this.failures, 10)) * (0.5 + Math.random() / 2);
     this.timer = setTimeout(() => {

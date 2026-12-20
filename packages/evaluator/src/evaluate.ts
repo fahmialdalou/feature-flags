@@ -2,6 +2,7 @@ import { bucket, BUCKETS } from './hash.js';
 import type {
   AttributeClause,
   Clause,
+  ClauseValue,
   Context,
   ContextValue,
   Evaluation,
@@ -17,11 +18,22 @@ type Resolved = { variation: string; inRollout: boolean } | null;
 
 class MalformedFlag extends Error {}
 
+/** Own properties only: `constructor` or `toString` must not resolve to something inherited from Object. */
 function attributeOf(context: Context, attribute: string): ContextValue | undefined {
-  return attribute === 'key' ? context.key : context[attribute];
+  if (attribute === 'key') return context.key;
+  return Object.hasOwn(context, attribute) ? context[attribute] : undefined;
 }
 
-function matchOne(actual: string | number | boolean, op: AttributeClause['op'], expected: string | number): boolean {
+function own<T>(record: Record<string, T>, key: string): T | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+/** Looks a flag up by key without reaching inherited properties such as `constructor`. */
+export function flagFor(snapshot: Snapshot, key: string): Flag | undefined {
+  return own(snapshot.flags, key);
+}
+
+function matchOne(actual: string | number | boolean, op: AttributeClause['op'], expected: ClauseValue): boolean {
   switch (op) {
     case 'in':
       return actual === expected;
@@ -62,7 +74,7 @@ export function matchesSegment(context: Context, segment: Segment): boolean {
 
 function matchesClause(context: Context, clause: Clause, segments: Record<string, Segment>): boolean {
   if ('segment' in clause) {
-    const segment = segments[clause.segment];
+    const segment = own(segments, clause.segment);
     const matched = segment ? matchesSegment(context, segment) : false;
     return clause.negate ? !matched : matched;
   }

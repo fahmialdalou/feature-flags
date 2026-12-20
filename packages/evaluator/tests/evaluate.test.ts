@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bucket, BUCKETS, evaluate, murmur3, type Flag, type Segment } from '@switchyard/evaluator';
+import { bucket, BUCKETS, evaluate, flagFor, murmur3, type Flag, type Segment } from '@switchyard/evaluator';
 
 const base = (overrides: Partial<Flag['environment']> = {}): Flag => ({
   key: 'new-checkout',
@@ -195,5 +195,40 @@ describe('percentage rollouts', () => {
       expect(position).toBeGreaterThanOrEqual(0);
       expect(position).toBeLessThan(BUCKETS);
     }
+  });
+});
+
+describe('hostile keys and attribute types', () => {
+  it('never resolves inherited properties as attributes, segments or flags', () => {
+    const rule = (attribute: string, op: 'in' | 'notIn') =>
+      base({ rules: [{ id: 'r', clauses: [{ attribute, op, values: ['x'] }], serve: { variation: 'on' } }] });
+    expect(evaluate(rule('toString', 'notIn'), { key: 'u' }, {}, null).reason.kind).toBe('FALLTHROUGH');
+    expect(evaluate(rule('constructor', 'notIn'), { key: 'u' }, {}, null).reason.kind).toBe('FALLTHROUGH');
+
+    const bySegment = base({ rules: [{ id: 'r', clauses: [{ segment: 'constructor' }], serve: { variation: 'on' } }] });
+    expect(evaluate(bySegment, { key: 'u' }, {}, null).reason.kind).toBe('FALLTHROUGH');
+
+    const snapshot = { environment: 'e', version: 1, flags: {}, segments: {} };
+    expect(flagFor(snapshot, 'constructor')).toBeUndefined();
+    expect(evaluate(flagFor(snapshot, 'constructor'), { key: 'u' }, {}, null).reason).toEqual({
+      kind: 'ERROR',
+      errorKind: 'FLAG_NOT_FOUND',
+    });
+  });
+
+  it('does not put everyone in one bucket when bucketBy names an inherited property', () => {
+    const flag = base({
+      fallthrough: { bucketBy: 'constructor', rollout: [{ variation: 'on', weight: 100_000 }] },
+    });
+    expect(evaluate(flag, { key: 'u' }, {}, null).reason).toEqual({ kind: 'FALLTHROUGH', inRollout: false });
+  });
+
+  it('matches boolean attributes against boolean clause values', () => {
+    const flag = base({
+      rules: [{ id: 'r', clauses: [{ attribute: 'beta', op: 'in', values: [true] }], serve: { variation: 'on' } }],
+    });
+    expect(evaluate(flag, { key: 'u', beta: true }, {}, null).reason.kind).toBe('RULE_MATCH');
+    expect(evaluate(flag, { key: 'u', beta: false }, {}, null).reason.kind).toBe('FALLTHROUGH');
+    expect(evaluate(flag, { key: 'u', beta: 'true' }, {}, null).reason.kind).toBe('FALLTHROUGH');
   });
 });

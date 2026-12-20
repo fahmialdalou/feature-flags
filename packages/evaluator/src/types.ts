@@ -4,7 +4,8 @@ export type Variation = { key: string; value: JsonValue; name?: string };
 
 export type Operator = 'in' | 'notIn' | 'contains' | 'startsWith' | 'endsWith' | 'lt' | 'lte' | 'gt' | 'gte';
 
-export type AttributeClause = { attribute: string; op: Operator; values: Array<string | number> };
+export type ClauseValue = string | number | boolean;
+export type AttributeClause = { attribute: string; op: Operator; values: ClauseValue[] };
 export type SegmentClause = { segment: string; negate?: boolean };
 export type Clause = AttributeClause | SegmentClause;
 
@@ -31,6 +32,8 @@ export type Flag = {
   salt: string;
   variations: Variation[];
   environment: FlagEnvironment;
+  /** Whether client (browser) keys may evaluate it. Evaluation itself ignores this. */
+  clientSide?: boolean;
 };
 
 export type Segment = {

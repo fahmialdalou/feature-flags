@@ -185,6 +185,65 @@ describe('SwitchyardClient', () => {
   });
 });
 
+describe('SwitchyardClient under concurrent and hostile responses', () => {
+  it('shares one request between overlapping refreshes', async () => {
+    const { impl, requests } = fakeServer([
+      { status: 200, body: snapshot(1, true), etag: '"e1"' },
+      { status: 200, body: snapshot(2, false), etag: '"e2"' },
+    ]);
+    const client = createClient({ ...base, fetch: impl, poll: false });
+    await client.ready();
+    await Promise.all([client.refresh(), client.refresh(), client.refresh()]);
+    expect(requests).toHaveLength(2);
+    expect(client.version()).toBe(2);
+    client.close();
+  });
+
+  it('ignores a response older than the snapshot in use', async () => {
+    const { impl } = fakeServer([
+      { status: 200, body: snapshot(3, true), etag: '"e3"' },
+      { status: 200, body: snapshot(2, false), etag: '"e2"' },
+    ]);
+    const client = createClient({ ...base, fetch: impl, poll: false });
+    await client.ready();
+    const changes = vi.fn();
+    client.onChange(changes);
+    await client.refresh();
+    expect(client.version()).toBe(3);
+    expect(client.variation('checkout', { key: 'u1' }, false)).toBe(true);
+    expect(changes).not.toHaveBeenCalled();
+    client.close();
+  });
+
+  it('keeps the last good snapshot when a flag inside the new one is malformed', async () => {
+    const broken = { ...snapshot(2, false), flags: { checkout: { version: 2 } } };
+    const errors: Error[] = [];
+    const { impl } = fakeServer([
+      { status: 200, body: snapshot(1, true), etag: '"e1"' },
+      { status: 200, body: broken, etag: '"e2"' },
+    ]);
+    const client = createClient({ ...base, fetch: impl, poll: false, onError: (error) => errors.push(error) });
+    await client.ready();
+    await client.refresh();
+    expect(client.version()).toBe(1);
+    expect(client.status()).toBe('stale');
+    expect(client.variation('checkout', { key: 'u1' }, false)).toBe(true);
+    expect(errors[0]?.message).toContain('malformed');
+    client.close();
+  });
+
+  it('does not treat inherited properties as flags', async () => {
+    const { impl } = fakeServer([{ status: 200, body: snapshot(1, true), etag: '"e1"' }]);
+    const client = createClient({ ...base, fetch: impl, poll: false });
+    await client.ready();
+    expect(client.detail('constructor', { key: 'u1' }, false).reason).toEqual({
+      kind: 'ERROR',
+      errorKind: 'FLAG_NOT_FOUND',
+    });
+    client.close();
+  });
+});
+
 describe('fetchFlags', () => {
   it('returns null instead of throwing, so callers keep their defaults', async () => {
     const { impl } = fakeServer([{ status: 500 }, new Error('offline')]);
