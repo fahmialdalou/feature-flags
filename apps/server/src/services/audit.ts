@@ -4,7 +4,7 @@ export type Actor = { id: string | null; email: string };
 
 export type AuditEntry = {
   action: string;
-  entityType: 'flag' | 'segment' | 'apiKey' | 'session';
+  entityType: 'flag' | 'segment' | 'apiKey' | 'session' | 'user' | 'environment';
   entityKey: string;
   environment?: string | null;
   before?: unknown;

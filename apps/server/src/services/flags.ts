@@ -55,6 +55,7 @@ export async function createFlag(
     name: string;
     description: string;
     variations: Variation[];
+    clientSide: boolean;
     offVariation: string;
     onVariation: string;
   },
@@ -75,6 +76,7 @@ export async function createFlag(
         name: input.name,
         description: input.description,
         variations: input.variations,
+        clientSide: input.clientSide,
         salt: randomToken(8),
         environments: {
           create: environments.map((environment) => ({
@@ -91,30 +93,63 @@ export async function createFlag(
       action: 'flag.created',
       entityType: 'flag',
       entityKey: flag.key,
-      after: { name: flag.name, description: flag.description, variations: input.variations },
+      after: {
+        name: flag.name,
+        description: flag.description,
+        clientSide: flag.clientSide,
+        variations: input.variations,
+      },
     });
     return flag;
   });
+}
+
+/** True when the flag is switched on in a protected environment, so hiding or exposing it changes what that serves. */
+async function liveInProtected(tx: Prisma.TransactionClient, flagId: string) {
+  const count = await tx.flagEnvironment.count({ where: { flagId, enabled: true, environment: { protected: true } } });
+  return count > 0;
 }
 
 export async function updateFlag(
   db: Db,
   user: User,
   key: string,
-  patch: { name?: string | undefined; description?: string | undefined; archived?: boolean | undefined },
+  patch: {
+    name?: string | undefined;
+    description?: string | undefined;
+    archived?: boolean | undefined;
+    clientSide?: boolean | undefined;
+  },
 ) {
   if (!can(user.role, 'flag:update')) throw forbidden();
   return db.$transaction(async (tx) => {
     const before = await tx.flag.findUnique({ where: { key } });
     if (!before) throw notFound('Flag');
-    const data = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
-    const after = await tx.flag.update({ where: { key }, data });
-    if (patch.archived !== undefined && patch.archived !== before.archived) {
-      await tx.environment.updateMany({ data: { configVersion: { increment: 1 } } });
+    const data = Object.fromEntries(
+      Object.entries(patch).filter(
+        ([field, value]) => value !== undefined && before[field as keyof typeof before] !== value,
+      ),
+    );
+    if (Object.keys(data).length === 0) return before;
+
+    const servingChange = 'archived' in data || 'clientSide' in data;
+    if (servingChange && !can(user.role, 'flag:archive', { protected: await liveInProtected(tx, before.id) })) {
+      throw forbidden(
+        'This flag is on in a protected environment: only owners can archive it or change who can read it',
+      );
     }
-    const pick = (flag: typeof before) => ({ name: flag.name, description: flag.description, archived: flag.archived });
+
+    const after = await tx.flag.update({ where: { key }, data });
+    if (servingChange) await tx.environment.updateMany({ data: { configVersion: { increment: 1 } } });
+    const pick = (flag: typeof before) => ({
+      name: flag.name,
+      description: flag.description,
+      archived: flag.archived,
+      clientSide: flag.clientSide,
+    });
     await audit(tx, user, {
-      action: patch.archived === true && !before.archived ? 'flag.archived' : 'flag.updated',
+      action:
+        data['archived'] === true ? 'flag.archived' : data['archived'] === false ? 'flag.restored' : 'flag.updated',
       entityType: 'flag',
       entityKey: key,
       before: pick(before),

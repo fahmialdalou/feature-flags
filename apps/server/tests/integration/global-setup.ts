@@ -8,6 +8,12 @@ export const TEST_DATABASE_URL =
 
 export default async function setup() {
   const cwd = fileURLToPath(new URL('../..', import.meta.url));
+  // The least-privilege application role, as compose creates it; migrations grant it its privileges.
+  const admin = createDb(TEST_DATABASE_URL);
+  await admin.$executeRawUnsafe(
+    `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'switchyard_app') THEN CREATE ROLE switchyard_app NOLOGIN; END IF; END $$`,
+  );
+  await admin.$disconnect();
   // Non-destructive on purpose: the audit table rejects DELETE and TRUNCATE, so tests never clean up.
   // They create uniquely named records and read current versions instead of assuming an empty database.
   execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {

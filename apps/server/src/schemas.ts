@@ -17,7 +17,7 @@ const attributeClause = z.object({
   attribute: z.string().min(1).max(64),
   op: z.enum(['in', 'notIn', 'contains', 'startsWith', 'endsWith', 'lt', 'lte', 'gt', 'gte']),
   values: z
-    .array(z.union([z.string().max(256), z.number()]))
+    .array(z.union([z.string().max(256), z.number(), z.boolean()]))
     .min(1)
     .max(1000),
 });
@@ -62,6 +62,7 @@ export const createFlagSchema = z.object({
   name: z.string().min(1).max(120),
   description: z.string().max(1000).default(''),
   variations: z.array(variationSchema).min(2).max(20),
+  clientSide: z.boolean().default(false),
   offVariation: keySchema,
   onVariation: keySchema,
 });
@@ -70,6 +71,7 @@ export const updateFlagSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   description: z.string().max(1000).optional(),
   archived: z.boolean().optional(),
+  clientSide: z.boolean().optional(),
 });
 
 const segmentFields = {

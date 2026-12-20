@@ -16,16 +16,30 @@ if (config.SEED_DEMO) await seedDemo(db, logger);
 const app = await buildApp({
   db,
   logger,
-  trustProxy: true,
+  trustProxy: config.TRUST_PROXY,
+  limits: {
+    sdkPerMinute: config.SDK_RATE_LIMIT_PER_MINUTE,
+    perIpPerMinute: config.LOGIN_RATE_LIMIT_PER_MINUTE,
+    failuresPerAccount: config.LOGIN_MAX_FAILURES,
+    windowMinutes: config.LOGIN_LOCKOUT_MINUTES,
+  },
   session: { ttlHours: config.SESSION_TTL_HOURS, secureCookie: config.SESSION_SECURE_COOKIE },
 });
 
 const dashboard = config.DASHBOARD_DIR ? path.resolve(config.DASHBOARD_DIR) : null;
 if (dashboard && existsSync(dashboard)) {
-  await app.register(fastifyStatic, { root: dashboard, wildcard: false, maxAge: '1h', immutable: false });
-  app.get('/assets/*', (request, reply) =>
-    reply.sendFile(request.url.slice(1), { maxAge: 31_536_000_000, immutable: true }),
-  );
+  // Hashed assets never change; index.html must be revalidated so a deploy is picked up at once.
+  await app.register(fastifyStatic, {
+    root: dashboard,
+    wildcard: false,
+    cacheControl: false,
+    setHeaders: (response, filePath) => {
+      void response.header(
+        'cache-control',
+        filePath.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
+      );
+    },
+  });
   app.setNotFoundHandler((request, reply) => {
     if (request.method !== 'GET' || request.url.startsWith('/api/') || request.url.startsWith('/sdk/')) {
       return reply.status(404).send({ error: 'not_found', message: 'Route not found' });

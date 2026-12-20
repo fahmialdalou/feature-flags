@@ -5,10 +5,12 @@ type Cached = { version: number; snapshot: Snapshot };
 
 /**
  * Builds the evaluation snapshot for an environment. Each instance keeps the last snapshot per environment and
- * only checks the environment's configVersion (one indexed row) per request, so it stays correct across instances.
+ * checks the environment's configVersion (one indexed read) per request, so it stays correct across instances.
+ * Concurrent requests after a change share one build, and the cache never moves back to an older version.
  */
 export class SnapshotStore {
   private readonly cache = new Map<string, Cached>();
+  private readonly building = new Map<string, Promise<Snapshot | null>>();
   constructor(private readonly db: Db) {}
 
   async version(environmentId: string): Promise<number | null> {
@@ -23,9 +25,19 @@ export class SnapshotStore {
     const version = await this.version(environmentId);
     if (version === null) return null;
     const cached = this.cache.get(environmentId);
-    if (cached?.version === version) return cached.snapshot;
-    const snapshot = await this.build(environmentId);
-    if (snapshot) this.cache.set(environmentId, { version: snapshot.version, snapshot });
+    if (cached && cached.version >= version) return cached.snapshot;
+
+    let pending = this.building.get(environmentId);
+    if (!pending) {
+      pending = this.build(environmentId).finally(() => this.building.delete(environmentId));
+      this.building.set(environmentId, pending);
+    }
+    const snapshot = await pending;
+    const latest = this.cache.get(environmentId);
+    if (snapshot && (!latest || snapshot.version > latest.version)) {
+      this.cache.set(environmentId, { version: snapshot.version, snapshot });
+    }
+    // A build that started before this request's version read can be older; the next request rebuilds.
     return snapshot;
   }
 
@@ -44,6 +56,7 @@ export class SnapshotStore {
             key: row.flag.key,
             version: row.version,
             salt: row.flag.salt,
+            clientSide: row.flag.clientSide,
             variations: row.flag.variations as Variation[],
             environment: {
               enabled: row.enabled,

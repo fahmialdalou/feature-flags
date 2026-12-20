@@ -1,6 +1,6 @@
-import type { AttributeClause } from '@switchyard/evaluator';
+import type { AttributeClause, Rule } from '@switchyard/evaluator';
 import { can } from '../auth/rbac.js';
-import type { Db } from '../db.js';
+import type { Db, Prisma } from '../db.js';
 import { conflict, forbidden, notFound } from '../errors.js';
 import { audit } from './audit.js';
 import type { User } from './flags.js';
@@ -38,6 +38,17 @@ export async function createSegment(db: Db, user: User, input: SegmentInput & { 
   });
 }
 
+/** Protected environments whose live rules use this segment; editing it changes what they serve. */
+async function protectedUsers(tx: Prisma.TransactionClient, key: string): Promise<string[]> {
+  const rows = await tx.flagEnvironment.findMany({
+    where: { environment: { protected: true }, flag: { archived: false } },
+    select: { rules: true, environment: { select: { name: true } } },
+  });
+  const uses = (rules: Rule[]) =>
+    rules.some((rule) => rule.clauses.some((clause) => 'segment' in clause && clause.segment === key));
+  return [...new Set(rows.filter((row) => uses(row.rules as Rule[])).map((row) => row.environment.name))];
+}
+
 export async function updateSegment(
   db: Db,
   user: User,
@@ -48,6 +59,10 @@ export async function updateSegment(
   return db.$transaction(async (tx) => {
     const before = await tx.segment.findUnique({ where: { key } });
     if (!before) throw notFound('Segment');
+    const environments = await protectedUsers(tx, key);
+    if (!can(user.role, 'segment:write', { protected: environments.length > 0 })) {
+      throw forbidden(`${environments.join(', ')} uses this segment: only owners can change it`);
+    }
     const { version, ...changes } = patch;
     const data = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
     const { count } = await tx.segment.updateMany({

@@ -1,4 +1,12 @@
-import { evaluate, type Flag, type Rule, type Serve, type Target, type Variation } from '@switchyard/evaluator';
+import {
+  evaluate,
+  flagFor,
+  type Flag,
+  type Rule,
+  type Serve,
+  type Target,
+  type Variation,
+} from '@switchyard/evaluator';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { generateApiKey } from '../auth/api-keys.js';
@@ -21,6 +29,8 @@ import { createSegment, updateSegment } from '../services/segments.js';
 import type { SnapshotStore } from '../services/snapshot.js';
 
 const flagParams = z.object({ key: keySchema });
+/** Targets and segment member lists can hold 10,000 ids of up to 256 characters each. */
+const LARGE_BODY = 8 * 1024 * 1024;
 const flagEnvParams = z.object({ key: keySchema, environment: keySchema });
 
 function environmentView(row: {
@@ -70,6 +80,7 @@ export const adminRoutes: FastifyPluginAsyncZod<{ db: Db; snapshots: SnapshotSto
         name: flag.name,
         description: flag.description,
         archived: flag.archived,
+        clientSide: flag.clientSide,
         updatedAt: flag.updatedAt,
         environments: Object.fromEntries(
           flag.environments.map((row) => [
@@ -99,6 +110,7 @@ export const adminRoutes: FastifyPluginAsyncZod<{ db: Db; snapshots: SnapshotSto
       name: flag.name,
       description: flag.description,
       archived: flag.archived,
+      clientSide: flag.clientSide,
       variations: flag.variations as Variation[],
       createdAt: flag.createdAt,
       updatedAt: flag.updatedAt,
@@ -109,12 +121,18 @@ export const adminRoutes: FastifyPluginAsyncZod<{ db: Db; snapshots: SnapshotSto
   app.patch('/flags/:key', { schema: { params: flagParams, body: updateFlagSchema } }, async (request) => {
     const user = await requireUser(db, request);
     const flag = await updateFlag(db, user, request.params.key, request.body);
-    return { key: flag.key, name: flag.name, description: flag.description, archived: flag.archived };
+    return {
+      key: flag.key,
+      name: flag.name,
+      description: flag.description,
+      archived: flag.archived,
+      clientSide: flag.clientSide,
+    };
   });
 
   app.patch(
     '/flags/:key/environments/:environment',
-    { schema: { params: flagEnvParams, body: flagEnvironmentPatch } },
+    { schema: { params: flagEnvParams, body: flagEnvironmentPatch }, bodyLimit: LARGE_BODY },
     async (request) => {
       const user = await requireUser(db, request);
       return updateFlagEnvironment(db, user, request.params.key, request.params.environment, request.body);
@@ -130,7 +148,7 @@ export const adminRoutes: FastifyPluginAsyncZod<{ db: Db; snapshots: SnapshotSto
       const environment = await db.environment.findUnique({ where: { key: request.params.environment } });
       if (!environment) throw notFound('Environment');
       const snapshot = await snapshots.get(environment.id);
-      const flag: Flag | undefined = snapshot?.flags[request.params.key];
+      const flag: Flag | undefined = snapshot ? flagFor(snapshot, request.params.key) : undefined;
       if (!flag) throw notFound('Flag');
       return evaluate(flag, request.body.context, snapshot?.segments ?? {}, null);
     },
@@ -157,16 +175,20 @@ export const adminRoutes: FastifyPluginAsyncZod<{ db: Db; snapshots: SnapshotSto
     return segment;
   });
 
-  app.post('/segments', { schema: { body: segmentSchema } }, async (request, reply) => {
+  app.post('/segments', { schema: { body: segmentSchema }, bodyLimit: LARGE_BODY }, async (request, reply) => {
     const user = await requireUser(db, request);
     const segment = await createSegment(db, user, request.body);
     return reply.status(201).send({ key: segment.key });
   });
 
-  app.patch('/segments/:key', { schema: { params: flagParams, body: segmentPatch } }, async (request) => {
-    const user = await requireUser(db, request);
-    return updateSegment(db, user, request.params.key, request.body);
-  });
+  app.patch(
+    '/segments/:key',
+    { schema: { params: flagParams, body: segmentPatch }, bodyLimit: LARGE_BODY },
+    async (request) => {
+      const user = await requireUser(db, request);
+      return updateSegment(db, user, request.params.key, request.body);
+    },
+  );
 
   app.get(
     '/environments/:environment/keys',
@@ -247,7 +269,7 @@ export const adminRoutes: FastifyPluginAsyncZod<{ db: Db; snapshots: SnapshotSto
     {
       schema: {
         querystring: z.object({
-          entityType: z.enum(['flag', 'segment', 'apiKey', 'session']).optional(),
+          entityType: z.enum(['flag', 'segment', 'apiKey', 'session', 'user', 'environment']).optional(),
           entityKey: z.string().max(64).optional(),
           before: z.coerce.bigint().positive().optional(),
           limit: z.coerce.number().int().min(1).max(100).default(50),

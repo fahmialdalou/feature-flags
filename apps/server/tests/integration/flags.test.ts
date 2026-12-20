@@ -33,7 +33,8 @@ describe('flags', () => {
     const flag = (await h.app.inject({ url: `/api/flags/${key}`, headers: { cookie } })).json<{
       environments: Record<string, { enabled: boolean; version: number }>;
     }>();
-    expect(Object.keys(flag.environments).sort()).toEqual(['development', 'production', 'staging']);
+    const environments = await h.db.environment.findMany({ select: { key: true } });
+    expect(Object.keys(flag.environments).sort()).toEqual(environments.map((environment) => environment.key).sort());
     expect(Object.values(flag.environments).every((environment) => !environment.enabled)).toBe(true);
 
     const entry = await h.db.auditLog.findFirst({ where: { entityKey: key, action: 'flag.created' } });

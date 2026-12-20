@@ -11,6 +11,26 @@ const schema = z.object({
     .default('true')
     .transform((value) => value === 'true'),
   DASHBOARD_DIR: z.string().optional(),
+  /**
+   * Whose X-Forwarded-For to believe. `false` (default) uses the socket address; set the proxy's
+   * address or CIDR (comma-separated), or a hop count, when running behind a load balancer.
+   * `true` trusts any client and lets it pick its own IP: only for a proxy that overwrites the header.
+   */
+  TRUST_PROXY: z
+    .string()
+    .default('false')
+    .transform((value): boolean | number | string[] => {
+      if (value === 'true' || value === 'false') return value === 'true';
+      if (/^\d+$/.test(value)) return Number(value);
+      return value
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+    }),
+  SDK_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(3000),
+  LOGIN_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
+  LOGIN_MAX_FAILURES: z.coerce.number().int().positive().default(10),
+  LOGIN_LOCKOUT_MINUTES: z.coerce.number().positive().default(15),
   SEED_DEMO: z
     .enum(['true', 'false'])
     .default('false')

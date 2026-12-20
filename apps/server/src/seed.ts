@@ -59,6 +59,7 @@ export async function seedDemo(db: Db, logger: Pick<Logger, 'info'>): Promise<vo
       { key: 'off', name: 'Old checkout', value: false },
       { key: 'on', name: 'New checkout', value: true },
     ],
+    clientSide: true,
     offVariation: 'off',
     onVariation: 'on',
   });
@@ -70,6 +71,7 @@ export async function seedDemo(db: Db, logger: Pick<Logger, 'info'>): Promise<vo
       { key: 'bm25', name: 'BM25', value: { model: 'bm25', boostInStock: false } },
       { key: 'hybrid', name: 'Hybrid', value: { model: 'hybrid', boostInStock: true } },
     ],
+    clientSide: false,
     offVariation: 'bm25',
     onVariation: 'hybrid',
   });
@@ -82,6 +84,7 @@ export async function seedDemo(db: Db, logger: Pick<Logger, 'info'>): Promise<vo
       { key: 'eur-50', name: 'Over €50', value: 'Free shipping over €50' },
       { key: 'eur-30', name: 'Over €30', value: 'Free shipping over €30' },
     ],
+    clientSide: true,
     offVariation: 'none',
     onVariation: 'eur-50',
   });

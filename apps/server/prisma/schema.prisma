@@ -61,6 +61,8 @@ model Flag {
   variations   Json
   salt         String
   archived     Boolean           @default(false)
+  /// Client (browser) keys only see flags that opt in; everything else is server-side only.
+  clientSide   Boolean           @default(false)
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
   environments FlagEnvironment[]
@@ -112,7 +114,7 @@ model ApiKey {
   @@index([environmentId])
 }
 
-/// Append-only: a trigger in the migration rejects UPDATE and DELETE.
+/// Append-only: a trigger rejects UPDATE, DELETE and TRUNCATE, and the application role is not granted them.
 model AuditLog {
   id          BigInt   @id @default(autoincrement())
   at          DateTime @default(now())
