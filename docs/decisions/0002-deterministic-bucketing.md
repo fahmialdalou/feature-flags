@@ -13,5 +13,5 @@ A percentage rollout has to give the same user the same answer on every server, 
 ## Consequences
 
 - Assignment is a pure function: no storage, the same on every platform. The tests pin MurmurHash3 reference vectors so a port to another language can be verified.
-- Raising a rollout only adds buckets, so nobody flips back. Reordering variations or changing the salt reshuffles everyone; the UI does not offer either.
-- If the `bucketBy` attribute is missing, a rule does not match and the fallthrough serves the off variation, rather than silently bucketing on an empty string.
+- In a two-way rollout, raising one side only adds buckets to it, so nobody who had the feature loses it. With three or more variations, moving weight between entries that are not next to each other shifts the ranges in between, and some users of the middle variation move. Reordering variations or changing the salt reshuffles everyone; the UI offers neither.
+- If the `bucketBy` attribute is missing (or names an inherited property such as `constructor`), nobody is bucketed on an empty string. A rule with such a rollout is skipped and evaluation continues with the next rule and then the fallthrough. A fallthrough rollout serves the off variation, with reason `FALLTHROUGH` and `inRollout: false`.

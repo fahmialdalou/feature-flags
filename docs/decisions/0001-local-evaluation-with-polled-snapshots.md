@@ -8,7 +8,7 @@ A flag check sits on the request path of every service that uses it. If each che
 
 ## Decision
 
-Server SDKs download a snapshot of one environment (flags, rules, segments) and evaluate in process. They poll `GET /sdk/v1/config` with `If-None-Match`; the ETag is the environment's `configVersion`, which every write to that environment (and every segment write) increments in the same transaction. Unchanged polls cost one indexed row read and a 304.
+Server SDKs download a snapshot of one environment (flags, rules, segments) and evaluate in process. They poll `GET /sdk/v1/config` with `If-None-Match`; the ETag is the environment's `configVersion`, which every write to that environment (and every segment write) increments in the same transaction. Unchanged polls cost an API-key lookup by digest, one indexed row read of `configVersion`, and a 304. The key's `lastUsedAt` is written at most once a minute.
 
 The evaluator is one package shared by the server and the SDK, so the preview in the dashboard and the SDK cannot disagree. An integration test checks this for 200 contexts.
 

@@ -8,7 +8,7 @@ Flag servers often add Redis for snapshot caching and pub/sub for change propaga
 
 ## Decision
 
-PostgreSQL is the only dependency. Each instance caches the snapshot per environment in memory and checks `configVersion` (one indexed row) per SDK request to know whether its copy is current. Snapshots are built in a `REPEATABLE READ` transaction so flags and segments come from the same moment.
+PostgreSQL is the only dependency. Each instance caches the snapshot per environment in memory and checks `configVersion` (one indexed row) per SDK request to know whether its copy is current. Snapshots are built in a `REPEATABLE READ` transaction so flags and segments come from the same moment. Concurrent requests after a change share one build, and the cache only ever moves to a higher version.
 
 ## Consequences
 
