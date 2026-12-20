@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: switchyard
+      POSTGRES_PASSWORD: switchyard
+      POSTGRES_DB: switchyard
+    ports:
+      - '5434:5432'
+    volumes:
+      - ./apps/server/prisma/init:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U switchyard']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    command: ['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy']
+    environment:
+      DATABASE_URL: postgresql://switchyard:switchyard@postgres:5432/switchyard
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://switchyard:switchyard@postgres:5432/switchyard
+      SESSION_SECURE_COOKIE: 'false'
+      SEED_DEMO: 'true'
+    ports:
+      - '4000:4000'
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  pgdata:
