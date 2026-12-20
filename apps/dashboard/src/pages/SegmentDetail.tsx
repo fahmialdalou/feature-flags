@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, ApiError, text, type AttributeClause, type Segment } from '../api';
+import { api, describeError, text, type AttributeClause, type Segment } from '../api';
 import { AttributeClauseFields } from '../components/rule-editor';
 import { Alert, Button, Field, Loading, PageHeader } from '../components/ui';
 import { useCan } from '../session';
@@ -37,7 +37,7 @@ export function SegmentDetailPage({ segmentKey }: { segmentKey: string }) {
       await segment.reload();
       setMessage({ tone: 'success', text: 'Saved. Every environment that uses this segment is affected.' });
     } catch (caught) {
-      setMessage({ tone: 'error', text: caught instanceof ApiError ? caught.message : 'Could not save' });
+      setMessage({ tone: 'error', text: describeError(caught, 'Could not save') });
     }
   }
 
@@ -123,7 +123,13 @@ export function SegmentDetailPage({ segmentKey }: { segmentKey: string }) {
             </div>
           )}
         </fieldset>
-        <div aria-live="polite">{message && <Alert tone={message.tone}>{message.text}</Alert>}</div>
+        <div role="status">
+          {message && (
+            <Alert tone={message.tone} inLiveRegion>
+              {message.text}
+            </Alert>
+          )}
+        </div>
       </form>
     </>
   );

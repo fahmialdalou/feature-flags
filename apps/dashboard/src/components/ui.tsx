@@ -112,14 +112,26 @@ export function Badge({
   );
 }
 
-export function Alert({ tone = 'error', children }: { tone?: 'error' | 'info' | 'success'; children: ReactNode }) {
+/** `inLiveRegion` drops the role when a surrounding aria-live region already announces it, so it is read once. */
+export function Alert({
+  tone = 'error',
+  inLiveRegion = false,
+  children,
+}: {
+  tone?: 'error' | 'info' | 'success';
+  inLiveRegion?: boolean;
+  children: ReactNode;
+}) {
   const styles = {
     error: 'border-stop/30 bg-red-50 text-red-900',
     info: 'border-line bg-white text-ink',
     success: 'border-go/30 bg-green-50 text-green-900',
   };
   return (
-    <div role={tone === 'error' ? 'alert' : 'status'} className={`rounded-md border p-3 text-sm ${styles[tone]}`}>
+    <div
+      role={inLiveRegion ? undefined : tone === 'error' ? 'alert' : 'status'}
+      className={`rounded-md border p-3 text-sm ${styles[tone]}`}
+    >
       {children}
     </div>
   );

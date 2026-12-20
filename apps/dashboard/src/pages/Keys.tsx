@@ -35,15 +35,20 @@ export function KeysPage() {
 
   async function revoke(key: ApiKey) {
     if (!window.confirm(`Revoke “${key.name}”? Services using it stop receiving flags immediately.`)) return;
-    await api(`/api/keys/${key.id}`, { method: 'DELETE' });
-    await keys.reload();
+    setError(null);
+    try {
+      await api(`/api/keys/${key.id}`, { method: 'DELETE' });
+      await keys.reload();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'Could not revoke the key');
+    }
   }
 
   return (
     <>
       <PageHeader
         title="API keys"
-        description="Server keys download rules and evaluate locally. Client keys only receive evaluated values and are safe in browsers."
+        description="Server keys download rules and evaluate locally. Client keys only receive evaluated values, for flags marked as available to client keys."
       />
       <div className="mb-6 max-w-xs">
         <Field label="Environment">

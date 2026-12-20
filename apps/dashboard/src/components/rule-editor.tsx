@@ -1,4 +1,5 @@
-import type { AttributeClause, Clause, Operator, Rule, SegmentSummary, Variation } from '../api';
+import { useState } from 'react';
+import type { AttributeClause, Clause, ClauseValue, Operator, Rule, SegmentSummary, Variation } from '../api';
 import { ServeEditor } from './serve-editor';
 import { Button, Input, Select } from './ui';
 
@@ -15,13 +16,30 @@ export const OPERATORS: Array<{ value: Operator; label: string }> = [
 ];
 
 const NUMERIC = new Set<Operator>(['lt', 'lte', 'gt', 'gte']);
+const TEXT = new Set<Operator>(['contains', 'startsWith', 'endsWith']);
 
-export const parseValues = (text: string, op: Operator) =>
-  text
+export type ValueType = 'text' | 'number' | 'boolean';
+
+/** What an "is one of" list compares against: a context's `plan: 1` never equals the string "1". */
+export function inferType(values: ClauseValue[]): ValueType {
+  if (values.length > 0 && values.every((value) => typeof value === 'number')) return 'number';
+  if (values.length > 0 && values.every((value) => typeof value === 'boolean')) return 'boolean';
+  return 'text';
+}
+
+export function parseValues(text: string, op: Operator, type: ValueType = 'text'): ClauseValue[] {
+  const effective: ValueType = NUMERIC.has(op) ? 'number' : TEXT.has(op) ? 'text' : type;
+  const parts = text
     .split(',')
     .map((value) => value.trim())
-    .filter(Boolean)
-    .map((value) => (NUMERIC.has(op) && value !== '' && !Number.isNaN(Number(value)) ? Number(value) : value));
+    .filter(Boolean);
+  if (effective === 'number') return parts.filter((value) => !Number.isNaN(Number(value))).map(Number);
+  if (effective === 'boolean')
+    return parts.filter((value) => value === 'true' || value === 'false').map((value) => value === 'true');
+  return parts;
+}
+
+const formatValues = (values: ClauseValue[]) => values.map(String).join(', ');
 
 export function ClauseEditor({
   clause,
@@ -98,6 +116,21 @@ export function AttributeClauseFields({
   onChange: (clause: AttributeClause) => void;
   label: string;
 }) {
+  // The text box keeps what is typed ("DE, " mid-word) while the clause holds the parsed list. When the clause
+  // is replaced from outside (another condition was removed and this one moved up), the text follows it.
+  const external = formatValues(clause.values);
+  const [synced, setSynced] = useState(external);
+  const [text, setText] = useState(external);
+  const [type, setType] = useState<ValueType>(() => inferType(clause.values));
+  if (external !== synced) {
+    setSynced(external);
+    if (external !== formatValues(parseValues(text, clause.op, type))) {
+      setText(external);
+      setType(inferType(clause.values));
+    }
+  }
+  const typed = clause.op === 'in' || clause.op === 'notIn';
+
   return (
     <>
       <Input
@@ -111,7 +144,7 @@ export function AttributeClauseFields({
         value={clause.op}
         onChange={(event) => {
           const op = event.target.value as Operator;
-          onChange({ ...clause, op, values: parseValues(clause.values.join(', '), op) });
+          onChange({ ...clause, op, values: parseValues(text, op, type) });
         }}
       >
         {OPERATORS.map((operator) => (
@@ -120,11 +153,31 @@ export function AttributeClauseFields({
           </option>
         ))}
       </Select>
+      {typed && (
+        <Select
+          aria-label={`${label}: value type`}
+          value={type}
+          onChange={(event) => {
+            const next = event.target.value as ValueType;
+            setType(next);
+            onChange({ ...clause, values: parseValues(text, clause.op, next) });
+          }}
+        >
+          <option value="text">text</option>
+          <option value="number">number</option>
+          <option value="boolean">true/false</option>
+        </Select>
+      )}
       <Input
         aria-label={`${label}: values, comma separated`}
-        defaultValue={clause.values.join(', ')}
-        onBlur={(event) => onChange({ ...clause, values: parseValues(event.target.value, clause.op) })}
-        placeholder="DE, AT, CH"
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          onChange({ ...clause, values: parseValues(event.target.value, clause.op, type) });
+        }}
+        placeholder={
+          type === 'boolean' && typed ? 'true' : type === 'number' || NUMERIC.has(clause.op) ? '100' : 'DE, AT, CH'
+        }
       />
     </>
   );
@@ -155,11 +208,12 @@ export function RuleEditor({
   return (
     <li className="border-line rounded-lg border bg-white p-4" aria-label={title}>
       <fieldset disabled={disabled} className="flex flex-col gap-4">
+        <legend className="sr-only">{title}</legend>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <legend className="font-medium">
+          <p className="font-medium" aria-hidden="true">
             {title}
             {rule.description ? <span className="font-normal text-stone-600"> · {rule.description}</span> : null}
-          </legend>
+          </p>
           <div className="flex gap-1">
             <Button onClick={() => onMove(-1)} disabled={index === 0} aria-label={`Move ${title.toLowerCase()} up`}>
               ↑

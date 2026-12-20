@@ -77,7 +77,7 @@ test('a concurrent edit is caught instead of silently overwritten', async ({ pag
 
   await page.getByRole('switch', { name: 'Serve targeting in Development' }).click();
   await page.getByRole('button', { name: 'Save Development' }).click();
-  await expect(page.getByRole('alert')).toContainText('changed by someone else');
+  await expect(page.getByRole('status').filter({ hasText: 'changed by someone else' })).toBeVisible();
   await page.getByRole('button', { name: 'Load the latest version' }).click();
   await expect(page.getByRole('switch', { name: 'Serve targeting in Development' })).toHaveAttribute(
     'aria-checked',
@@ -132,4 +132,43 @@ test('a viewer reads everything but cannot change anything', async ({ page }) =>
   await expect(page.getByText('Your role can read flags but not change them.')).toBeVisible();
   await page.getByRole('link', { name: 'API keys' }).click();
   await expect(page.getByText('Your role cannot manage API keys.')).toBeVisible();
+});
+
+test('removing a condition keeps every other condition’s own values, and numbers stay numbers', async ({
+  page,
+  request,
+}) => {
+  const key = uniqueKey('clauses');
+  await createFlag(request, key);
+  await signIn(page, 'owner');
+  await page.goto(`/flags/${key}?env=development`);
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  await page.getByLabel('Rule 1, condition 1: values, comma separated').fill('DE');
+  await page.getByRole('button', { name: 'Add condition' }).click();
+  await page.getByLabel('Rule 1, condition 2: attribute').fill('plan');
+  await page.getByLabel('Rule 1, condition 2: value type').selectOption('number');
+  await page.getByLabel('Rule 1, condition 2: values, comma separated').fill('1, 2');
+
+  await page.getByRole('button', { name: 'Remove rule 1, condition 1' }).click();
+  await expect(page.getByLabel('Rule 1, condition 1: attribute')).toHaveValue('plan');
+  await expect(page.getByLabel('Rule 1, condition 1: values, comma separated')).toHaveValue('1, 2');
+  await page.getByRole('button', { name: 'Save Development' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+
+  const saved = await request.get(`/api/flags/${key}`);
+  const body = (await saved.json()) as { environments: Record<string, { rules: Array<{ clauses: unknown[] }> }> };
+  const rules = body.environments['development']?.rules ?? [];
+  expect(rules[0]?.clauses).toEqual([{ attribute: 'plan', op: 'in', values: [1, 2] }]);
+});
+
+test('a flag is server-side only until someone makes it available to client keys', async ({ page, request }) => {
+  const key = uniqueKey('client');
+  await createFlag(request, key);
+  await signIn(page, 'editor');
+  await page.goto(`/flags/${key}?env=development`);
+  const toggle = page.getByRole('switch', { name: 'Available to client keys' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('Browsers and apps with a client key can read this flag.')).toBeVisible();
 });

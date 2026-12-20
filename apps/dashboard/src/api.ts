@@ -4,7 +4,8 @@ export type Environment = { key: string; name: string; protected: boolean; confi
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 export type Variation = { key: string; name: string; value: JsonValue };
 export type Operator = 'in' | 'notIn' | 'contains' | 'startsWith' | 'endsWith' | 'lt' | 'lte' | 'gt' | 'gte';
-export type AttributeClause = { attribute: string; op: Operator; values: Array<string | number> };
+export type ClauseValue = string | number | boolean;
+export type AttributeClause = { attribute: string; op: Operator; values: ClauseValue[] };
 export type Clause = AttributeClause | { segment: string; negate?: boolean };
 export type Serve =
   { variation: string } | { rollout: Array<{ variation: string; weight: number }>; bucketBy?: string };
@@ -24,6 +25,7 @@ export type FlagSummary = {
   name: string;
   description: string;
   archived: boolean;
+  clientSide: boolean;
   updatedAt: string;
   environments: Record<string, { enabled: boolean; rules: number }>;
 };
@@ -90,6 +92,17 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+}
+
+/** An error message for people, including which fields failed validation. */
+export function describeError(caught: unknown, fallback = 'Something went wrong'): string {
+  if (!(caught instanceof ApiError)) return caught instanceof Error ? caught.message : fallback;
+  const details = Array.isArray(caught.details)
+    ? (caught.details as Array<{ path?: string; message?: string }>)
+        .map((issue) => [issue.path?.replace(/^\//, '').replaceAll('/', '.'), issue.message].filter(Boolean).join(': '))
+        .filter(Boolean)
+    : [];
+  return details.length > 0 ? `${caught.message}: ${details.join('; ')}` : caught.message;
 }
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {

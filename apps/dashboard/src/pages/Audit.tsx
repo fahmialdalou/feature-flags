@@ -42,7 +42,9 @@ export function AuditPage() {
   const entityKey = new URLSearchParams(search).get('entityKey');
   const query = entityKey ? `&entityKey=${encodeURIComponent(entityKey)}` : '';
   const first = useResource<{ entries: AuditEntry[]; next: string | null }>(`/api/audit?limit=25${query}`);
-  const [more, setMore] = useState<{ entries: AuditEntry[]; next: string | null } | null>(null);
+  const [extra, setMore] = useState<{ query: string; entries: AuditEntry[]; next: string | null } | null>(null);
+  // Pages loaded for an earlier filter do not belong to this one.
+  const more = extra?.query === query ? extra : null;
   const entries = [...(first.data?.entries ?? []), ...(more?.entries ?? [])];
   const next = more ? more.next : first.data?.next;
 
@@ -51,7 +53,7 @@ export function AuditPage() {
     const page = await api<{ entries: AuditEntry[]; next: string | null }>(
       `/api/audit?limit=25&before=${next}${query}`,
     );
-    setMore({ entries: [...(more?.entries ?? []), ...page.entries], next: page.next });
+    setMore({ query, entries: [...(more?.entries ?? []), ...page.entries], next: page.next });
   }
 
   return (
@@ -60,8 +62,8 @@ export function AuditPage() {
         title="Audit log"
         description={
           entityKey
-            ? `Changes to ${entityKey}. Entries cannot be edited or deleted, not even in the database.`
-            : 'Every change, who made it and what it changed. Entries cannot be edited or deleted, not even in the database.'
+            ? `Changes to ${entityKey}. Entries cannot be edited or deleted by the application or its database role.`
+            : 'Every change, who made it and what it changed. Entries cannot be edited or deleted by the application or its database role.'
         }
       />
       {first.loading ? (

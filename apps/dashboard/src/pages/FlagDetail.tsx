@@ -2,6 +2,7 @@ import { useMemo, useState, type SubmitEvent } from 'react';
 import {
   api,
   ApiError,
+  describeError,
   type AuditEntry,
   type Environment,
   type Evaluation,
@@ -47,7 +48,7 @@ function Preview({ flagKey, environment }: { flagKey: string; environment: strin
       );
     } catch (caught) {
       setResult(null);
-      setError(caught instanceof SyntaxError ? 'The context is not valid JSON.' : (caught as Error).message);
+      setError(caught instanceof SyntaxError ? 'The context is not valid JSON.' : describeError(caught));
     }
   }
 
@@ -72,8 +73,8 @@ function Preview({ flagKey, environment }: { flagKey: string; environment: strin
         </Field>
         <Button type="submit">Evaluate</Button>
       </form>
-      <div aria-live="polite" className="mt-3">
-        {error && <Alert>{error}</Alert>}
+      <div role="status" className="mt-3">
+        {error && <Alert inLiveRegion>{error}</Alert>}
         {result && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm" data-testid="preview-result">
             <dt className="text-stone-600">Value</dt>
@@ -157,6 +158,13 @@ export function FlagDetailPage({ flagKey }: { flagKey: string }) {
   );
 
   if (flag.error) return <Alert>{flag.error.message}</Alert>;
+  if (environments.data && !environment) {
+    return (
+      <Alert>
+        There is no environment called “{environmentKey}”. <Link href={`/flags/${flagKey}`}>Open the first one</Link>.
+      </Alert>
+    );
+  }
   if (!flag.data || !environments.data || !draft || !saved || !environment) return <Loading />;
 
   const editable = can.editEnvironment(environment);
@@ -166,6 +174,16 @@ export function FlagDetailPage({ flagKey }: { flagKey: string }) {
   );
   const update = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const setRules = (rules: Rule[]) => update({ rules });
+
+  async function setClientSide(clientSide: boolean) {
+    setMessage(null);
+    try {
+      await api(`/api/flags/${flagKey}`, { method: 'PATCH', body: { clientSide } });
+      await flag.reload();
+    } catch (caught) {
+      setMessage({ tone: 'error', text: describeError(caught) });
+    }
+  }
 
   async function save() {
     if (!draft || !saved) return;
@@ -180,7 +198,7 @@ export function FlagDetailPage({ flagKey }: { flagKey: string }) {
       setMessage({ tone: 'success', text: `Saved. ${environment?.name ?? ''} SDKs pick this up on their next poll.` });
     } catch (caught) {
       const conflict = caught instanceof ApiError && caught.status === 409;
-      setMessage({ tone: 'error', text: (caught as Error).message, conflict });
+      setMessage({ tone: 'error', text: describeError(caught), conflict });
     } finally {
       setSaving(false);
     }
@@ -193,11 +211,33 @@ export function FlagDetailPage({ flagKey }: { flagKey: string }) {
         description={flag.data.description || undefined}
         actions={<Badge>{flag.data.key}</Badge>}
       />
+      <div className="mb-4 flex items-center gap-3 text-sm">
+        <Toggle
+          checked={flag.data.clientSide}
+          onChange={(next) => void setClientSide(next)}
+          label="Available to client keys"
+          disabled={!can.edit}
+        />
+        <span>
+          {flag.data.clientSide
+            ? 'Browsers and apps with a client key can read this flag.'
+            : 'Server-side only: client keys see this flag as not found.'}
+        </span>
+      </div>
       <nav aria-label="Environments" className="border-line mb-6 flex gap-1 border-b">
         {environments.data.map((candidate) => (
           <Link
             key={candidate.key}
             href={`/flags/${flagKey}?env=${candidate.key}`}
+            onClick={(event) => {
+              if (
+                dirty &&
+                candidate.key !== environmentKey &&
+                !window.confirm(`Discard unsaved changes in ${environment.name}?`)
+              ) {
+                event.preventDefault();
+              }
+            }}
             aria-current={candidate.key === environmentKey ? 'page' : undefined}
             className="aria-[current=page]:border-ink -mb-px border-b-2 border-transparent px-4 py-2 text-sm aria-[current=page]:font-semibold"
           >
@@ -274,10 +314,15 @@ export function FlagDetailPage({ flagKey }: { flagKey: string }) {
                             .split(/[,\n]/)
                             .map((value) => value.trim())
                             .filter(Boolean);
-                          const others = draft.targets.filter((entry) => entry.variation !== variation.key);
-                          update({
-                            targets: values.length ? [...others, { variation: variation.key, values }] : others,
-                          });
+                          if (JSON.stringify(values) === JSON.stringify(target?.values ?? [])) return;
+                          const next = { variation: variation.key, values };
+                          // Replace in place, so an edit does not reorder targets and look like a change.
+                          const targets = target
+                            ? draft.targets.flatMap((entry) =>
+                                entry === target ? (values.length ? [next] : []) : [entry],
+                              )
+                            : [...draft.targets, next];
+                          update({ targets });
                         }}
                         className="border-line rounded-md border p-2 font-mono text-sm disabled:bg-stone-100"
                       />
@@ -353,9 +398,9 @@ export function FlagDetailPage({ flagKey }: { flagKey: string }) {
               {dirty && <span className="text-sm text-stone-600">Unsaved changes</span>}
             </div>
           )}
-          <div aria-live="polite">
+          <div role="status">
             {message && (
-              <Alert tone={message.tone}>
+              <Alert tone={message.tone} inLiveRegion>
                 {message.text}{' '}
                 {message.conflict && (
                   <button type="button" className="font-medium underline" onClick={() => void flag.reload()}>
