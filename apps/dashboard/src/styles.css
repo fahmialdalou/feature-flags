@@ -1,0 +1,21 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ink: #14213d;
+  --color-signal: #b45309;
+  --color-signal-soft: #fef3c7;
+  --color-paper: #fafaf9;
+  --color-line: #e7e5e4;
+  --color-go: #15803d;
+  --color-stop: #b91c1c;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+body {
+  @apply bg-paper text-ink font-sans antialiased;
+}
+
+:focus-visible {
+  @apply outline-signal outline-2 outline-offset-2;
+}

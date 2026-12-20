@@ -28,7 +28,10 @@ type Reply = { status: number; body?: unknown; etag?: string } | Error;
 function fakeServer(replies: Reply[]) {
   const requests: Array<{ url: string; headers: Record<string, string> }> = [];
   const impl = vi.fn(async (url: URL | RequestInfo, init?: RequestInit) => {
-    requests.push({ url: url instanceof Request ? url.url : url.toString(), headers: (init?.headers ?? {}) as Record<string, string> });
+    requests.push({
+      url: url instanceof Request ? url.url : url.toString(),
+      headers: (init?.headers ?? {}) as Record<string, string>,
+    });
     const reply = replies.shift() ?? { status: 304 };
     if (reply instanceof Error) throw reply;
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), {
