@@ -8,5 +8,3 @@ coverage/
 apps/server/src/generated/
 apps/dashboard/test-results/
 apps/dashboard/playwright-report/
-AGENTS.md
-CLAUDE.md

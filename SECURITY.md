@@ -1,6 +1,6 @@
 # Security
 
-Report vulnerabilities privately through GitHub's "Report a vulnerability" on this repository. Please do not open public issues for them.
+Report vulnerabilities privately through [GitHub security advisories](https://github.com/fahmialdalou/feature-flags/security/advisories/new). Expect a first response within a week. Please do not open public issues for them.
 
 ## Threat model
 
