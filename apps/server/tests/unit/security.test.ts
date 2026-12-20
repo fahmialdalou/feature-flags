@@ -60,3 +60,17 @@ describe('TRUST_PROXY', () => {
     expect(parse('true')).toBe(true);
   });
 });
+
+describe('demo seed configuration', () => {
+  const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db' };
+
+  it('refuses demo accounts on a configuration with secure cookies, which is how production runs', () => {
+    expect(() => loadConfig({ ...base, SEED_DEMO: 'true' })).toThrow(/SEED_DEMO .* local plain-HTTP use only/);
+    expect(() => loadConfig({ ...base, SEED_DEMO: 'true', SESSION_SECURE_COOKIE: 'true' })).toThrow('SEED_DEMO');
+  });
+
+  it('allows demo accounts only for local plain-HTTP use', () => {
+    expect(loadConfig({ ...base, SEED_DEMO: 'true', SESSION_SECURE_COOKIE: 'false' }).SEED_DEMO).toBe(true);
+    expect(loadConfig(base).SEED_DEMO).toBe(false);
+  });
+});

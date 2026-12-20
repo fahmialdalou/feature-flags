@@ -22,4 +22,4 @@ Report vulnerabilities privately through [GitHub security advisories](https://gi
 - The table owner (the migration role) and superusers can still disable the trigger. The protection only holds if the application uses a separate role, as `compose.yaml` does. Ship audit entries to external storage if you need protection against database administrators.
 - Rate limits and the account lockout live in each instance's memory. Behind N instances they are up to N times looser, and a restart resets them.
 - Running with `TRUST_PROXY=true` lets any client choose its address and defeats the per-address limits. Name your proxy instead.
-- `SEED_DEMO=true` creates accounts with a published password. It is for local use only.
+- `SEED_DEMO=true` creates accounts with a published password. It is for local use only: the server rejects it unless `SESSION_SECURE_COOKIE=false`, and will not start without it while a demo account still accepts that password.

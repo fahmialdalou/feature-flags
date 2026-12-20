@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type { Logger } from 'pino';
 import { pino } from 'pino';
 import { generateApiKey } from './auth/api-keys.js';
-import { hashPassword } from './auth/crypto.js';
+import { hashPassword, verifyPassword } from './auth/crypto.js';
 import { loadConfig } from './config.js';
 import { createDb, type Db } from './db.js';
 import { createFlag, updateFlagEnvironment, type User } from './services/flags.js';
@@ -21,6 +21,18 @@ const ENVIRONMENTS = [
   { key: 'staging', name: 'Staging', protected: false, sortOrder: 1 },
   { key: 'production', name: 'Production', protected: true, sortOrder: 2 },
 ];
+
+/** Demo accounts that still accept the published demo password. */
+export async function activeDemoAccounts(db: Db): Promise<string[]> {
+  const users = await db.user.findMany({
+    where: { email: { in: DEMO_USERS.map((user) => user.email) } },
+    select: { email: true, passwordHash: true },
+  });
+  const active = await Promise.all(
+    users.map(async (user) => ((await verifyPassword(DEMO_PASSWORD, user.passwordHash)) ? user.email : null)),
+  );
+  return active.filter((email): email is string => email !== null).sort();
+}
 
 /** Idempotent: does nothing when users already exist. */
 export async function seedDemo(db: Db, logger: Pick<Logger, 'info'>): Promise<void> {

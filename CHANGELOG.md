@@ -2,6 +2,13 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- `SEED_DEMO=true` is rejected unless `SESSION_SECURE_COOKIE=false`, so demo accounts cannot be enabled on an HTTPS deployment.
+- The server refuses to start without `SEED_DEMO` while demo accounts still accept the published demo password.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added

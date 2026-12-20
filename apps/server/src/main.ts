@@ -5,13 +5,23 @@ import { pino } from 'pino';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db.js';
-import { seedDemo } from './seed.js';
+import { activeDemoAccounts, seedDemo } from './seed.js';
 
 const config = loadConfig();
 const logger = pino({ level: config.LOG_LEVEL, redact: ['req.headers.authorization', 'req.headers.cookie'] });
 const db = createDb(config.DATABASE_URL);
 
-if (config.SEED_DEMO) await seedDemo(db, logger);
+if (config.SEED_DEMO) {
+  logger.warn('SEED_DEMO is on: demo accounts with a published password exist. Local use only.');
+  await seedDemo(db, logger);
+} else {
+  const demoAccounts = await activeDemoAccounts(db);
+  if (demoAccounts.length > 0) {
+    throw new Error(
+      `Demo accounts still use the published demo password (${demoAccounts.join(', ')}). Change their passwords or remove them before running without SEED_DEMO.`,
+    );
+  }
+}
 
 const app = await buildApp({
   db,

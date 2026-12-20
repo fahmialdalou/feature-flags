@@ -40,7 +40,7 @@ Needs Docker.
 docker compose up --build
 ```
 
-Open <http://localhost:4000> and sign in as `owner@switchyard.test`, `editor@switchyard.test` or `viewer@switchyard.test` with the password `switchyard-demo`. These demo accounts exist only because `SEED_DEMO=true` is set in `compose.yaml`. Never enable it on a reachable server. Compose publishes ports on `127.0.0.1` only. The app container runs as a non-root user with a read-only file system, and connects to PostgreSQL as `switchyard_app`, which does not own the tables. Migrations run separately as the owner.
+Open <http://localhost:4000> and sign in as `owner@switchyard.test`, `editor@switchyard.test` or `viewer@switchyard.test` with the password `switchyard-demo`. These demo accounts exist only because `SEED_DEMO=true` is set in `compose.yaml`. The server refuses `SEED_DEMO=true` unless `SESSION_SECURE_COOKIE=false` (plain-HTTP local use), and refuses to start without it while any demo account still accepts the demo password. Compose publishes ports on `127.0.0.1` only. The app container runs as a non-root user with a read-only file system, and connects to PostgreSQL as `switchyard_app`, which does not own the tables. Migrations run separately as the owner.
 
 ### A real deployment
 
