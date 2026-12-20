@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: switchyard
       POSTGRES_DB: switchyard
     ports:
-      - '5434:5432'
+      - '127.0.0.1:5434:5432'
     volumes:
       - ./apps/server/prisma/init:/docker-entrypoint-initdb.d:ro
       - pgdata:/var/lib/postgresql/data
@@ -17,6 +17,7 @@ services:
       retries: 20
 
   migrate:
+    image: switchyard:local
     build: .
     command: ['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy']
     environment:
@@ -25,13 +26,14 @@ services:
       postgres: { condition: service_healthy }
 
   app:
-    build: .
+    image: switchyard:local
     environment:
-      DATABASE_URL: postgresql://switchyard:switchyard@postgres:5432/switchyard
+      # Not the owner of the tables: it cannot alter the audit log or its triggers.
+      DATABASE_URL: postgresql://switchyard_app:switchyard_app@postgres:5432/switchyard
       SESSION_SECURE_COOKIE: 'false'
       SEED_DEMO: 'true'
     ports:
-      - '4000:4000'
+      - '127.0.0.1:4000:4000'
     depends_on:
       migrate: { condition: service_completed_successfully }
     read_only: true
