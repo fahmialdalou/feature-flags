@@ -1,0 +1,130 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  VIEWER
+  EDITOR
+  OWNER
+}
+
+enum KeyKind {
+  SERVER
+  CLIENT
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  name         String
+  role         Role
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  sessions     Session[]
+}
+
+model Session {
+  id        String   @id
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// `protected` environments (production) can only be changed by owners.
+model Environment {
+  id            String            @id @default(uuid()) @db.Uuid
+  key           String            @unique
+  name          String
+  protected     Boolean           @default(false)
+  sortOrder     Int               @default(0)
+  /// Bumped on every change to a flag or segment here; SDKs use it as the snapshot ETag.
+  configVersion Int               @default(1)
+  flags         FlagEnvironment[]
+  apiKeys       ApiKey[]
+}
+
+model Flag {
+  id           String            @id @default(uuid()) @db.Uuid
+  key          String            @unique
+  name         String
+  description  String            @default("")
+  /// [{ key, name, value }]
+  variations   Json
+  salt         String
+  archived     Boolean           @default(false)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  environments FlagEnvironment[]
+}
+
+model FlagEnvironment {
+  flagId        String      @db.Uuid
+  environmentId String      @db.Uuid
+  flag          Flag        @relation(fields: [flagId], references: [id], onDelete: Cascade)
+  environment   Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  enabled       Boolean     @default(false)
+  offVariation  String
+  targets       Json        @default("[]")
+  rules         Json        @default("[]")
+  fallthrough   Json
+  /// Optimistic concurrency: writers send the version they read.
+  version       Int         @default(1)
+  updatedAt     DateTime    @updatedAt
+
+  @@id([flagId, environmentId])
+}
+
+model Segment {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique
+  name        String
+  description String   @default("")
+  included    String[] @default([])
+  excluded    String[] @default([])
+  rules       Json     @default("[]")
+  version     Int      @default(1)
+  updatedAt   DateTime @updatedAt
+}
+
+model ApiKey {
+  id            String      @id @default(uuid()) @db.Uuid
+  environmentId String      @db.Uuid
+  environment   Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  kind          KeyKind
+  name          String
+  /// First characters, shown in the UI to recognise a key. The key itself is never stored.
+  prefix        String
+  hash          String      @unique
+  createdById   String      @db.Uuid
+  createdAt     DateTime    @default(now())
+  lastUsedAt    DateTime?
+  revokedAt     DateTime?
+
+  @@index([environmentId])
+}
+
+/// Append-only: a trigger in the migration rejects UPDATE and DELETE.
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  at          DateTime @default(now())
+  actorId     String?  @db.Uuid
+  actorEmail  String
+  action      String
+  entityType  String
+  entityKey   String
+  environment String?
+  before      Json?
+  after       Json?
+
+  @@index([entityType, entityKey, at])
+  @@index([at])
+}
